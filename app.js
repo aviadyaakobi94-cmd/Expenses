@@ -15,7 +15,8 @@ mn=m=>MN[+m.slice(5,7)-1],split=(a,k)=>{const c=Math.round(a*100),q=Math.trunc(c
 same=(d,i)=>{const m=addM(ym(d),i);return m+'-'+String(Math.min(day(d),dim(m))).padStart(2,'0')},dl=d=>d===today()?'היום':d===addD(today(),-1)?'אתמול':day(d)+' ב'+mn(ym(d));
 
 /* ---------- נתונים מקומיים וסנכרון ---------- */
-const VER='3';
+const VER='4';
+if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)document.documentElement.classList.add('sa');
 let D={dev:'',lock:null,bad:0,wait:0,conn:null,base:null,q:[],pal:'',seen:{},last:0};
 try{const x=DEMO?null:JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x}}catch{}
 if(DEMO)D.base=DEMO.base;else if(!D.dev)D.dev=uid().replace(/[^\w-]/g,'');
@@ -23,7 +24,7 @@ const keep=()=>{if(DEMO)return true;try{localStorage.setItem(KEY,JSON.stringify(
 let busy=false,netErr='',netMsg='';if(!DEMO)keep();
 function apply(b,ops){
   const s={...b,rows:b.rows.slice(),targets:b.targets.map(t=>t.slice()),bills:b.bills.map(t=>t.slice())};
-  const put=(op,w)=>{const k=op.n||1;split(op.a,k).forEach((a,i)=>s.rows.push({d:same(op.d,i),a,c:op.c,s:op.s||'',p:op.p||'',w,h:APP,o:k>1?`תשלום ${i+1} מתוך ${k}`:'',id:op.id+(k>1?'_'+(i+1):''),g:op.id,t:op.t||'~'}))};
+  const put=(op,w)=>{const k=op.n||1;split(op.a,k).forEach((a,i)=>s.rows.push({d:same(op.d,i),a,c:op.c,s:op.s||'',p:op.p||'',w,h:APP,o:[op.x?'חד-פעמי':'',k>1?`תשלום ${i+1} מתוך ${k}`:''].filter(Boolean).join(', '),id:op.id+(k>1?'_'+(i+1):''),g:op.id,t:op.t||'~'}))};
   for(const op of ops){
     if(op.op==='add'){if(!s.rows.some(r=>r.g===op.id))put(op,s.me)}
     else if(op.op==='del')s.rows=s.rows.filter(r=>!(r.g===op.id&&r.h===APP));
@@ -52,7 +53,7 @@ const idle=()=>!(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.a
 
 /* ---------- חישובים ---------- */
 const isV=c=>V.cats.some(x=>x[0]===c),cat=c=>V.cats.find(x=>x[0]===c)||[c,'plus',[]],tg=c=>(V.targets.find(t=>t[0]===c)||[0,0])[1],goal=()=>V.targets.reduce((s,t)=>s+t[1],0),low=g=>Math.round(g*.8/100)*100,
-rows=(m,f=()=>1)=>V.rows.filter(r=>ym(r.d)===m&&isV(r.c)&&f(r)),tot=l=>r2(l.reduce((s,r)=>s+r.a,0)),sum=(c,m)=>tot(rows(m,r=>r.c===c)),over=(c,m)=>tg(c)>0&&sum(c,m)>tg(c),
+rows=(m,f=()=>1)=>V.rows.filter(r=>ym(r.d)===m&&isV(r.c)&&f(r)),tot=l=>r2(l.reduce((s,r)=>s+r.a,0)),sum=(c,m)=>tot(rows(m,r=>r.c===c)),one=r=>/^חד-פעמי/.test(r.o||''),reg=(c,m)=>tot(rows(m,r=>r.c===c&&!one(r))),over=(c,m)=>tg(c)>0&&reg(c,m)>tg(c),ex=(c,m)=>r2(reg(c,m)-tg(c)),
 pct=(a,b)=>Math.round(Math.abs(a-b)/b*100);
 function weeks(){ // שבועות שלמים, ראשון עד שבת, מהחדש לישן
   const out=[];let end=addD(today(),-(dow(today())+1));
@@ -71,15 +72,15 @@ function pace(){const W=320,H=104,t=today(),m=ym(t),T=day(t),N=dim(m),g=goal(),x
 for(let d=1;d<=T;d++){c+=by[d];p+=(d>1?'L':'M')+x(d).toFixed(1)+','+y(c).toFixed(1)}const near=T<4||T>N-3;
 return `<svg class="c" viewBox="0 0 ${W} ${H}" role="img" aria-label="ההוצאות מתחילת החודש מול הקצב של היעד">${g?`<path d="M${x(1)},${y(g/N)}L${x(N)},${y(g)}" style="stroke:var(--mint);opacity:.65" stroke-width="2" stroke-dasharray="4 5" fill="none"/>`:''}<path d="${p}L${x(T)},${H-20}L${x(1)},${H-20}Z" style="fill:var(--mint);opacity:.16"/><path d="${p}" style="stroke:var(--mint)" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(T)}" cy="${y(c)}" r="6" style="fill:var(--hot)" stroke="#fff" stroke-width="2"/><g fill="#fff" font-size="13">${T<4?'':`<text x="${W-4}" y="${H-3}" text-anchor="start">1</text>`}<text x="${Math.min(W-16,Math.max(16,x(T)))}" y="${H-3}" text-anchor="middle">היום</text>${T>N-3?'':`<text x="4" y="${H-3}" text-anchor="end">${N}</text>`}</g></svg>`}
 const line=r=>`<button class="li" ${r.h===APP?`data-a="edit" data-v="${e(r.g)}"`:'disabled'}><span class="ic">${ic(cat(r.c)[1])}</span><span class="g">${e(r.s||r.c)}<br><span class="mut">${r.s?e(r.c)+', ':''}${e(r.w)}, ${dl(r.d)}${r.o?', '+e(r.o):''}</span></span><b>${n2(r.a)} ₪</b></button>`;
-const cr=(c,m)=>{const g=tg(c),s=sum(c,m);return `<span class="ic">${ic(cat(c)[1])}</span><span class="g"><span class="sp"><span>${e(c)}</span><span class="a"><b>${n(s)}</b>${g?` מתוך ${n(g)}`:''}</span></span><span class="tr"><i style="width:${g?Math.max(0,Math.min(100,s/g*100)):0}%"></i></span></span>`};
+const cr=(c,m)=>{const g=tg(c),s=reg(c,m),x=r2(sum(c,m)-s);return `<span class="ic">${ic(cat(c)[1])}</span><span class="g"><span class="sp"><span>${e(c)}</span><span class="a"><b>${n(s)}</b>${g?` מתוך ${n(g)}`:''}</span></span>${x?`<span class="mut" style="display:block">ועוד ${n(x)} ₪ חד-פעמי, לא מול היעד</span>`:''}<span class="tr"><i style="width:${g?Math.max(0,Math.min(100,s/g*100)):0}%"></i></span></span>`};
 const pend=()=>{const k=D.q.length;return netErr==='auth'||netErr==='device'?'<button class="box w" data-a="tab" data-v="set">הטלפון הזה כבר לא מחובר. לחצו, נתקו והתחברו עם קוד חדש.</button>':netErr==='server'?`<p style="margin-top:6px">Google החזיר שגיאה: ${e(netMsg.slice(0,90))}</p>`:k?`<p style="margin-top:6px">${k===1?'רישום אחד ממתין':k+' רישומים ממתינים'} לשליחה. הם שמורים בטלפון.</p>`:netErr?'<p style="margin-top:6px">אין חיבור כרגע. אפשר לרשום כרגיל.</p>':''};
 function home(){const t=today(),m=ym(t),l=rows(m),all=tot(l),me=tot(l.filter(r=>r.w===V.me)),g=goal(),left=r2(g-all),pm=addM(m,-1),was=pm<ym(V.start)?0:tot(rows(pm,r=>day(r.d)<=day(t))),now=tot(l.filter(r=>r.d<=t)),
-o=V.cats.filter(c=>over(c[0],m)),pr=praise(),wait=waiting(),top=[...V.cats].sort((a,b)=>sum(b[0],m)-sum(a[0],m)).filter(c=>sum(c[0],m)>0).slice(0,4),lastR=l.filter(r=>r.d<=t).sort((a,b)=>(b.t||'').localeCompare(a.t||'')||b.d.localeCompare(a.d)).slice(0,5);
+o=V.cats.filter(c=>over(c[0],m)&&ex(c[0],m)>(D.seen['o'+m+c[0]]||0)),pr=praise(),wait=waiting(),top=[...V.cats].sort((a,b)=>sum(b[0],m)-sum(a[0],m)).filter(c=>sum(c[0],m)>0).slice(0,4),lastR=l.filter(r=>r.d<=t).sort((a,b)=>(b.t||'').localeCompare(a.t||'')||b.d.localeCompare(a.d)).slice(0,5);
 return `<div class="hero"><div class="hd"><h3>היי ${e(V.me)}, ${mn(m)}</h3><button class="gear" data-a="tab" data-v="set" aria-label="הגדרות והתראות">${ic('bell')}</button></div><p>הוצאת החודש, עד עכשיו</p><div class="num">${n(me)} <small>₪</small></div>
 <div class="duo"><div>ביחד הוצאתם<b>${n(all)} ₪</b></div><div>${left>=0?'נשאר עד הגג':'עברתם את הגג ב'}<b>${n(Math.abs(left))} ₪</b></div></div>${g?`<div class="rng" role="img" aria-label="הוצאתם ${n(all)} מתוך גג של ${n(g)}, היעד ${n(low(g))}"><span class="rb2"><i class="${all>g?'r':all>low(g)?'y':''}" style="width:${Math.max(0,Math.min(100,all/g*100))}%"></i><u></u></span><span class="rl"><span>יעד ${n(low(g))}</span><span>גג ${n(g)}</span></span></div>`:''}${pace()}
 ${was>0?`<p><b>${now<=was?pct(now,was)+'% פחות':pct(now,was)+'% יותר'}</b> מאותו יום ב${mn(pm)}</p>`:''}${pend()}</div><div class="pad">
 ${pr?`<button class="box y" data-a="seen" data-v="${pr.k}"><span class="row"><span class="ic" style="color:var(--ok)">${ic('star')}</span><span><b>${pr.t}</b><br>${pr.d}</span></span></button>`:''}
-${o.length?`<button class="box w" data-a="tab" data-v="cats"><b>${o.length===1?'חריגה ב'+e(o[0][0]):'חריגה ב-'+o.length+' סעיפים'}</b><br>${o.slice(0,3).map(c=>`${e(c[0])}: ${n(sum(c[0],m)-tg(c[0]))} ₪ מעל`).join('. ')}</button>`:''}
+${o.length?`<div class="box w sp"><button class="g" style="text-align:start" data-a="tab" data-v="cats"><b>${o.length===1?'חריגה ב'+e(o[0][0]):'חריגה ב-'+o.length+' סעיפים'}</b><br>${o.length===1?`${n(ex(o[0][0],m))} ₪ מעל היעד החודש`:o.slice(0,3).map(c=>`${e(c[0])}: ${n(ex(c[0],m))} ₪ מעל`).join('. ')}</button><button class="sn" data-a="seenov">ראיתי</button></div>`:''}
 ${wait.length?`<button class="box" data-a="tab" data-v="bills"><span class="row"><span class="ic">${ic('bill')}</span><span><b>מחכים לחשבונית: ${wait.map(w=>e(w.c)).join(', ')}</b><br><span class="mut">בינתיים רשומה הערכה</span></span></span></button>`:''}
 ${top.length?`<div class="h"><h3>לאן הלך הכסף</h3><button data-a="tab" data-v="cats">לכל הסעיפים</button></div>${top.map(c=>`<button class="li ${over(c[0],m)?'ov':''}" data-a="goto" data-v="${e(c[0])}">${cr(c[0],m)}</button>`).join('')}<div class="h"><h3>אחרונות</h3></div>${lastR.map(line).join('')}`:`<div class="box" style="text-align:center;padding:28px 16px"><b>עוד לא נרשם כלום ב${mn(m)}</b><br><span class="mut">לחצו על ה-+ אחרי כל קנייה. זה לוקח כמה שניות.</span></div>`}</div>`}
 function cats(){const cm=ym(today()),m=S.m||cm,min=V.rows.filter(r=>isV(r.c)).reduce((a,r)=>ym(r.d)<a?ym(r.d):a,cm);
@@ -118,7 +119,7 @@ ${sg.length?`<p class="lab">${oth?'רשמתם פעם':'מה בדיוק?'}</p><di
 <p class="lab">מתי?</p><div class="chips">${chip('date',t,A.d===t,'היום')}${chip('date',y,A.d===y,'אתמול')}<input class="tx" type="date" id="dt" aria-label="תאריך אחר" value="${A.d}" style="width:auto;min-height:44px;padding:4px 12px;font-size:16px"></div>
 ${A.inc?'':`<p class="lab">איך שילמתם?</p><div class="chips">${PAY.map(p=>chip('pay',p,A.p===p)).join('')}</div>
 ${A.p==='אשראי'&&!A.neg?`<div class="sp" style="margin-top:14px"><span>${k===1?'תשלום אחד':`<b>${k} תשלומים</b> של ${n2(split(a,k)[k-1])} ₪`}<br><span class="mut">${k===1?'לחצו + לפריסה':'עד '+mn(addM(ym(A.d),k-1))+' '+addM(ym(A.d),k-1).slice(0,4)}</span></span><span class="st"><button data-a="n-" aria-label="פחות תשלומים">−</button><b>${k}</b><button data-a="n+" aria-label="יותר תשלומים">+</button></span></div>`:''}
-<div class="chips" style="margin-top:14px">${chip('neg','1',A.neg,'זה זיכוי או החזר')}</div>`}
+<div class="chips" style="margin-top:14px">${chip('neg','1',A.neg,'זה זיכוי או החזר')}${V.v>=4||DEMO?chip('one','1',A.x,'חד-פעמי'):''}</div>${A.x?'<p class="mut" style="margin-top:8px">ייספר בסך הכול של החודש, אבל לא מול היעד של '+e(A.c)+'.</p>':''}`}
 ${A.id?`<button class="del" data-a="del" style="margin-top:10px">${S.sure?'בטוח? לחצו שוב למחיקה':'מחיקת הרישום'}</button>`:''}</div><button class="go" id="save" data-a="save" ${oth&&!A.s.trim()?'disabled':''}>שמירה</button></div>`}
 function welcome(){const ios=/iPhone|iPad/.test(navigator.userAgent),app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 return `<div class="wel"><h2>ההוצאות שלנו</h2>${ios&&!app?`<p style="margin:12px 0">קודם מוסיפים את האפליקציה למסך הבית:</p><div class="box"><ol><li>לוחצים על כפתור השיתוף של Safari</li><li>בוחרים "הוספה למסך הבית"</li><li>פותחים מהאייקון החדש, ושם מדביקים את הקוד</li></ol></div>`:`<p style="margin:12px 0">מדביקים כאן את הקוד האישי שקיבלתם במייל. פעם אחת בלבד.</p><label class="lab" for="code">קוד החיבור</label><textarea class="tx" id="code" rows="4" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr"></textarea>${S.err?`<p class="up" role="alert" style="margin-top:8px">${e(S.err)}</p>`:''}<button class="go" data-a="join" ${busy?'disabled':''}>${busy?'מתחבר...':'חיבור'}</button>`}</div>`}
@@ -146,14 +147,15 @@ $('ban').innerHTML=S.ban?`<button class="ban" data-a="ban"><span class="ic">${ic
 /* ---------- פעולות ---------- */
 function key(k){const A=S.add;let t=A.t;if(k==='del')t=t.slice(0,-1);else if(k==='.')t=t.includes('.')?t:(t||'0')+'.';else if(!/\.\d\d$/.test(t)&&t.replace('.','').length<7)t=(t==='0'?'':t)+k;A.t=t;$('am').innerHTML=`${e(t||'0')} <small>₪</small>`;document.querySelector('[data-a=next]').disabled=!(num(t)>0)}
 let timer=0;const pulse=()=>{clearTimeout(timer);if(S.done&&!S.done.w)timer=setTimeout(()=>{if(S.done&&!S.done.w){S.done=null;S.ban=null;draw(1)}},4000)};
-function save(){const A=S.add,a=r2(num(A.t)*(A.neg?-1:1)),c=A.c;if(!a||(c==='אחר'&&!A.s.trim()))return;const id=A.id||uid(),k=A.p==='אשראי'&&!A.neg&&!A.inc?A.n||1:1,m=ym(A.d),b0=isV(c)?sum(c,m):0;
-send({op:A.id?'edit':'add',id,a,c,s:A.s.trim(),p:A.inc?'':A.p,d:A.d,n:k});S.add=null;S.last={p:A.p};if(!A.id&&S.tab!=='bills')S.tab='home';
+function save(){const A=S.add,a=r2(num(A.t)*(A.neg?-1:1)),c=A.c;if(!a||(c==='אחר'&&!A.s.trim()))return;const id=A.id||uid(),k=A.p==='אשראי'&&!A.neg&&!A.inc?A.n||1:1,m=ym(A.d),b0=isV(c)?reg(c,m):0,x1=!!A.x&&!A.inc;
+send({op:A.id?'edit':'add',id,a,c,s:A.s.trim(),p:A.inc?'':A.p,d:A.d,n:k,x:x1});S.add=null;S.last={p:A.p};if(!A.id&&S.tab!=='bills')S.tab='home';
 if(A.id)S.done={t:'עודכן',d:`${c}, ${n2(a)} ₪`};else if(A.inc)S.done={t:`נכנסו ${n2(a)} ₪`,d:c};
-else{const s=sum(c,m),g=tg(c),x=m===ym(today());S.done=g&&s>g?{w:1,t:`חריגה ב${c}`,d:`${n2(s)} ₪ מתוך יעד של ${n(g)}.`}:g&&s>=g*.8?{w:2,t:`${c}: נשארו ${n2(g-s)} ₪`,d:`כבר ${Math.round(s/g*100)}% מהיעד החודשי.`}:{t:a<0?'הזיכוי נרשם':`${n2(a)} ₪ נרשמו`,d:g&&x?`נשארו ${n2(g-s)} ₪ ב${c} עד סוף החודש.`:c};
+else if(x1)S.done={t:`${n2(a)} ₪ נרשמו`,d:`${c}, חד-פעמי. לא נספר מול היעד.`,u:id};
+else{const s=reg(c,m),g=tg(c),x=m===ym(today());S.done=g&&s>g?{w:1,t:`חריגה ב${c}`,d:`${n2(s)} ₪ מתוך יעד של ${n(g)}.`}:g&&s>=g*.8?{w:2,t:`${c}: נשארו ${n2(g-s)} ₪`,d:`כבר ${Math.round(s/g*100)}% מהיעד החודשי.`}:{t:a<0?'הזיכוי נרשם':`${n2(a)} ₪ נרשמו`,d:g&&x?`נשארו ${n2(g-s)} ₪ ב${c} עד סוף החודש.`:c};
 if(k>1)S.done.d+=` ${k} תשלומים, אחד בכל חודש.`;S.done.u=id;
 if(DEMO)S.ban=g&&b0<=g&&s>g?{to:'מייל לשניכם',t:`חריגה ב${c}: ${n2(s-g)} ₪ מעל היעד`}:g&&b0<g*.8&&s>=g*.8?{to:'מייל לשניכם',t:`${c}: נשארו ${n2(g-s)} ₪ החודש`}:a>V.limit?{to:`מייל ל${V.bigTo.join()}`,t:`עסקה גבוהה: ${n2(a)} ₪, ${c}`}:null}
 draw();pulse()}
-function edit(g){const l=V.rows.filter(r=>r.g===g).sort((a,b)=>a.d.localeCompare(b.d)),r=l[0];if(!r)return;const a=tot(l);S.sure=0;S.add={in:1,st:3,id:g,t:String(Math.abs(a)),neg:a<0,c:r.c,s:r.s,p:r.p||'אשראי',d:r.d,n:l.length,inc:V.income.includes(r.c)}}
+function edit(g){const l=V.rows.filter(r=>r.g===g).sort((a,b)=>a.d.localeCompare(b.d)),r=l[0];if(!r)return;const a=tot(l);S.sure=0;S.add={in:1,st:3,id:g,t:String(Math.abs(a)),neg:a<0,c:r.c,s:r.s,p:r.p||'אשראי',d:r.d,n:l.length,x:one(r),inc:V.income.includes(r.c)}}
 function join(){let c;const raw=($('code').value.replace(/[^\w-]/g,' ').replace(/ +/g,'').match(/eyJ[\w-]+/)||[''])[0];try{c=JSON.parse(decodeURIComponent(escape(atob(raw.replace(/-/g,'+').replace(/_/g,'/')))))}catch{}
 if(!c||!/^https:\/\/script\.google\.com\/|^http:\/\/localhost[:/]/.test(c.u||'')||!c.k){S.err='הקוד לא שלם. העתיקו את כל השורה מהמייל.';return draw()}
 D.conn={u:c.u,k:c.k};S.err='';sync().then(()=>{if(!D.base){D.conn=null;S.err=(WHY[netErr]||'Google החזיר שגיאה: '+netMsg)+(netErr==='net'||netErr==='page'?` (הכתובת נגמרת ב-${c.u.replace(/\/(exec|dev)$/,'').slice(-6)}/${c.u.split('/').pop()})`:'');netErr=''}else keep();draw()});draw();const x=$('code');if(x)x.value=raw}
@@ -164,9 +166,9 @@ if(a!=='cut')S.cut=0;if(a!=='del')S.sure=0;
 if(a==='tab'){S.tab=v;S.m='';S.bo='';k=0}else if(a==='goto'){S.tab='cats';S.seg='cats';S.open=v;S.m='';k=0}else if(a==='seg'){S.seg=v}else if(a==='mon'){S.m=addM(S.m||ym(today()),+v)}
 else if(a==='add'||a==='inc')S.add={in:1,st:1,t:'',c:'',s:'',p:S.last?.p||'אשראי',d:today(),n:1,inc:a==='inc'};
 else if(a==='key')return key(v);else if(a==='next')A.st=A.c?3:2;else if(a==='amt')A.st=1;else if(a==='cat'){if(A.c!==v)A.s='';A.c=v;A.st=3}else if(a==='back'){A.st=A.st===3?2:1}else if(a==='close')S.add=null;
-else if(a==='quick')A.c=A.c===v?'':v;else if(a==='sub')A.s=A.s===v?'':v;else if(a==='pay')A.p=v;else if(a==='date')A.d=v;else if(a==='neg')A.neg=!A.neg;else if(a==='n-')A.n=Math.max(1,(A.n||1)-1);else if(a==='n+')A.n=Math.min(36,(A.n||1)+1);
+else if(a==='quick')A.c=A.c===v?'':v;else if(a==='sub')A.s=A.s===v?'':v;else if(a==='pay')A.p=v;else if(a==='date')A.d=v;else if(a==='neg')A.neg=!A.neg;else if(a==='one')A.x=!A.x;else if(a==='n-')A.n=Math.max(1,(A.n||1)-1);else if(a==='n+')A.n=Math.min(36,(A.n||1)+1);
 else if(a==='save')return save();else if(a==='edit')edit(v);else if(a==='del'){if(!S.sure)S.sure=1;else{send({op:'del',id:A.id});S.add=null;S.sure=0;S.done={t:'נמחק',d:`${A.c}, ${A.t} ₪`};pulse()}}
-else if(a==='ok'){S.done=null;S.ban=null}else if(a==='undo'){send({op:'del',id:S.done.u});S.done=null;S.ban=null}else if(a==='ban')S.ban=null;else if(a==='open')S.open=S.open===v?'':v;else if(a==='seen'){D.seen[v]=1;keep()}
+else if(a==='ok'){S.done=null;S.ban=null}else if(a==='undo'){send({op:'del',id:S.done.u});S.done=null;S.ban=null}else if(a==='ban')S.ban=null;else if(a==='open')S.open=S.open===v?'':v;else if(a==='seen'){D.seen[v]=1;keep()}else if(a==='seenov'){const m=ym(today());V.cats.forEach(c=>{if(over(c[0],m))D.seen['o'+m+c[0]]=ex(c[0],m)});keep()}
 else if(a==='bo')S.bo=v;else if(a==='bsave'){const x=num($('bamt').value),p=$('bper').value;if(!(x>0))return $('bamt').focus();const est=V.bills.find(q=>q[0]===v)[1],h=split(x,2);send({op:'invoice',c:v,a:x,m:+p.replace('-','')});S.bo='';S.done={t:`${v}: ${n2(x)} ₪`,d:`${n2(h[0])} ₪ ל${mn(p)} ו-${n2(h[1])} ₪ ל${mn(addM(p,1))}. ${x>est?n2(x-est)+' ₪ מעל ההערכה.':x<est?n2(est-x)+' ₪ מתחת להערכה.':'בדיוק לפי ההערכה.'}`}}
 else if(a==='g-'||a==='g+')target(v,Math.max(0,tg(v)+(a==='g+'?50:-50)));else if(a==='lim')send({op:'limit',v:+v});else if(a==='pal'){D.pal=v;keep()}
 else if(a==='sync')sync();else if(a==='join')return join();else if(a==='cut'){if(!S.cut)S.cut=1;else wipe()}
