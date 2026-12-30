@@ -15,13 +15,14 @@ mn=m=>MN[+m.slice(5,7)-1],split=(a,k)=>{const c=Math.round(a*100),q=Math.trunc(c
 same=(d,i)=>{const m=addM(ym(d),i);return m+'-'+String(Math.min(day(d),dim(m))).padStart(2,'0')},dl=d=>d===today()?'היום':d===addD(today(),-1)?'אתמול':day(d)+' ב'+mn(ym(d));
 
 /* ---------- נתונים מקומיים וסנכרון ---------- */
-const VER='5';
+const VER='6';
 if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)document.documentElement.classList.add('sa');
 let D={dev:'',lock:null,bad:0,wait:0,conn:null,base:null,q:[],pal:'',seen:{},last:0};
 try{const x=DEMO?null:JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x}}catch{}
+if(!DEMO&&!D.conn)D.base=null; // בלי חיבור אין נתונים: מנקה טלפון שנותק באמצע סנכרון בגרסה קודמת
 if(DEMO)D.base=DEMO.base;else if(!D.dev)D.dev=uid().replace(/[^\w-]/g,'');
 const keep=()=>{if(DEMO)return true;try{localStorage.setItem(KEY,JSON.stringify(D));return true}catch{return false}};
-let busy=false,netErr='',netMsg='';if(!DEMO)keep();
+let busy=false,ctl=null,netErr='',netMsg='';if(!DEMO)keep();
 function apply(b,ops){
   const s={...b,rows:b.rows.slice(),targets:b.targets.map(t=>t.slice()),bills:b.bills.map(t=>t.slice())};
   const put=(op,w)=>{const k=op.n||1;split(op.a,k).forEach((a,i)=>s.rows.push({d:same(op.d,i),a,c:op.c,s:op.s||'',p:op.p||'',w,h:APP,o:[op.x?'חד-פעמי':'',k>1?`תשלום ${i+1} מתוך ${k}`:''].filter(Boolean).join(', '),id:op.id+(k>1?'_'+(i+1):''),g:op.id,t:op.t||'~'}))};
@@ -41,15 +42,17 @@ let V=null;const view=()=>{V=D.base?apply(D.base,D.q):null};
 function send(op){op.o=uid();if(DEMO){D.base=apply(D.base,[op]);view();return}D.q.push(op);if(!keep())S.done={w:1,t:'הטלפון לא הצליח לשמור',d:'הזיכרון של האפליקציה מלא. אל תסגרו אותה עד שיש רשת.'};view();sync()}
 async function sync(){
   if(DEMO||busy||!D.conn)return;if(navigator.onLine===false){netErr='off';draw(1);return}
-  busy=true;const ops=D.q.slice(0,100),ac=new AbortController,tm=setTimeout(()=>ac.abort(),40000);
+  busy=true;const own=D,ops=D.q.slice(0,100),ac=ctl=new AbortController,tm=setTimeout(()=>ac.abort(),40000);
   try{
-    const r=await fetch(D.conn.u,{method:'POST',body:JSON.stringify({k:D.conn.k,dev:D.dev,ops}),signal:ac.signal}),tx=await r.text();let j;try{j=JSON.parse(tx)}catch{throw Error('page')}
+    const r=await fetch(D.conn.u,{method:'POST',body:JSON.stringify({k:D.conn.k,dev:D.dev,ops}),signal:ac.signal}),tx=await r.text();if(D!==own)return; // הטלפון נותק בינתיים, לא מחזירים את הנתונים
+    let j;try{j=JSON.parse(tx)}catch{throw Error('page')}
     if(!j.ok)throw Error(j.error||'server');
     const res=new Map(j.results.map(x=>[x.o,x]));D.q=D.q.filter(o=>!res.has(o.o));
     const bad=j.results.find(x=>!x.ok);if(bad)S.done={w:2,t:'רישום אחד לא נשמר',d:bad.error};
     delete j.results;D.base=j;D.last=Date.now();netErr='';keep();
-  }catch(x){const m=String(x.message||x);netErr=/^(auth|device|update|page)$/.test(m)?m:x.name==='TypeError'||x.name==='AbortError'?'net':'server';netMsg=m}
-  finally{clearTimeout(tm);busy=false;view();idle()&&!S.locked&&!S.newPin&&V?draw(1):0;if(!netErr&&D.q.length)sync()}}
+  }catch(x){if(D!==own)return;const m=String(x.message||x);netErr=/^(auth|device|update|page)$/.test(m)?m:x.name==='TypeError'||x.name==='AbortError'?'net':'server';netMsg=m}
+  finally{clearTimeout(tm);if(D===own){busy=false;view();idle()&&!S.locked&&!S.newPin&&V?draw(1):0;if(!netErr&&D.q.length)sync()}}}
+const unsent=()=>D.q.length?`<p class="up">${D.q.length===1?'רישום אחד שעוד לא נשלח יימחק':D.q.length+' רישומים שעוד לא נשלחו יימחקו'}.</p>`:'';
 const idle=()=>!(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
 
 /* ---------- חישובים ---------- */
@@ -109,7 +112,7 @@ function set(){return `<div class="pt"><h2>התראות והגדרות</h2><p cl
 <div class="box"><b>תזכורת בסוף היום</b><p class="mut">בערך ב-${V.hour}:00, רק אם אף אחד לא רשם כלום</p>מי מקבל: ${V.names.map(e).join(' ו')}</div>
 <div class="box"><b>סיפור החודש</b><p class="mut">${sLast()?`הסיפור של ${mn(sLast())} מוכן`:`הסיפור הראשון יהיה מוכן ב-1 ב${mn(addM(ym(today())<ym(V.start)?ym(V.start):ym(today()),1))}`}</p><div class="chips" style="margin-top:10px">${sLast()?`<button data-a="story" data-v="${sLast()}">לפתוח את הסיפור</button>`:''}<button data-a="story" data-v="demo">לראות דוגמה</button></div></div>
 <p class="lab">צבע, רק בטלפון הזה</p><div class="chips">${PAL.map(p=>chip('pal',p[0],D.pal===p[0],`<i class="sw" style="background:linear-gradient(90deg,${p[2]} 50%,${p[3]} 50%)"></i>${p[1]}`)).join('')}</div>
-${DEMO?'':`<p class="lab">חיבור</p><div class="box">${D.last?'סונכרן לאחרונה: '+new Date(D.last).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}):'עוד לא סונכרן'}<div class="chips" style="margin-top:10px">${chip('sync','1',0,'סנכרון עכשיו')}<button data-a="newpin">שינוי קוד הכניסה</button>${window.PublicKeyCredential?`<button data-a="faceon">${D.lock?.cred?'Face ID פעיל. כיבוי':'הפעלת Face ID'}</button>`:''}<button data-a="cut">${S.cut?'בטוח? לחצו שוב':'ניתוק הטלפון'}</button></div>${S.cut&&D.q.length?`<p class="up">${D.q.length} רישומים שעוד לא נשלחו יימחקו.</p>`:''}</div><p style="margin-top:14px"><a href="${e(V.sheet)}" target="_blank" rel="noopener" style="color:var(--teal)">פתיחת הקובץ ב-Google Sheets</a></p><p class="mut" style="margin-top:10px">גרסה ${VER}</p>`}</div>`}
+${DEMO?'':`<p class="lab">חיבור</p><div class="box">${D.last?'סונכרן לאחרונה: '+new Date(D.last).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}):'עוד לא סונכרן'}<div class="chips" style="margin-top:10px">${chip('sync','1',0,'סנכרון עכשיו')}<button data-a="newpin">שינוי קוד הכניסה</button>${window.PublicKeyCredential?`<button data-a="faceon">${D.lock?.cred?'Face ID פעיל. כיבוי':'הפעלת Face ID'}</button>`:''}<button data-a="cut">${S.cut?'בטוח? לחצו שוב':'ניתוק הטלפון'}</button></div>${S.cut?unsent():''}</div><p style="margin-top:14px"><a href="${e(V.sheet)}" target="_blank" rel="noopener" style="color:var(--teal)">פתיחת הקובץ ב-Google Sheets</a></p><p class="mut" style="margin-top:10px">גרסה ${VER}</p>`}</div>`}
 function sheet(){if(S.st)return story();const A=S.add;if(!A)return '';const top=(t,b)=>`<div class="top"><button class="rb" data-a="${b?'back':'close'}" aria-label="${b?'חזרה':'סגירה'}">${ic(b?'back':'x')}</button><h3>${t}</h3><span style="width:44px"></span></div>`,am=`${e(A.t||'0')} <small>₪</small>`,cl=`sheet ${A.in?'in':''}`;
 if(A.st===1){const m=ym(today()),fq=[...V.cats].map(c=>[c[0],V.rows.filter(r=>r.c===c[0]&&r.w===V.me&&r.d>=addD(today(),-60)).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,3);
 return `<div class="${cl}">${top(A.inc?'כמה נכנס?':'כמה שילמתם?')}<div class="am" id="am">${am}</div>${!A.inc&&!A.id&&fq.length?`<div class="chips" style="justify-content:center;margin-bottom:14px">${fq.map(q=>chip('quick',q[0],A.c===q[0])).join('')}</div>`:''}<div class="kp">${[1,2,3,4,5,6,7,8,9,'.',0,'del'].map(k=>`<button data-a="key" data-v="${k}" ${k==='del'?'aria-label="מחיקת ספרה"':''}>${k==='del'?ic('del'):k}</button>`).join('')}</div><button class="go" data-a="next" ${num(A.t)>0?'':'disabled'}>המשך</button></div>`}
@@ -129,7 +132,7 @@ const WHY={auth:'הקוד לא מוכר. צריך את הקוד מהמייל ה�
 /* נעילה */
 const H=async(p,s)=>{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']),b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(s),iterations:150000},k,256);return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')},
 needPin=()=>!DEMO&&D.conn&&D.base&&!D.lock;
-function lockView(){const set=needPin()||S.newPin;return `<div class="wel lk"><div class="ic" style="width:64px;height:64px;border-radius:22px">${ic('lock','style="width:32px;height:32px"')}</div><h2>${set?(S.pin1?'עוד פעם, לאישור':'בחרו קוד כניסה'):'קוד כניסה'}</h2><p class="mut">${set?'4 ספרות. נדרש בכל פתיחה של האפליקציה בטלפון הזה.':`שלום ${e(V?.me||'')}`}</p><div class="dots" aria-label="${S.pin.length} ספרות מתוך 4">${[0,1,2,3].map(i=>`<i class="${i<S.pin.length?'on':''}"></i>`).join('')}</div><p class="up" role="alert" style="min-height:24px">${e(S.pinMsg)}</p><div class="kp">${[1,2,3,4,5,6,7,8,9,!set&&D.lock?.cred?'face':'',0,'del'].map(k=>k===''?'<span></span>':`<button data-a="${k==='face'?'face':'pin'}" data-v="${k}" ${k==='del'?'aria-label="מחיקת ספרה"':k==='face'?'aria-label="כניסה עם Face ID"':''}>${k==='del'?ic('del'):k==='face'?ic('face'):k}</button>`).join('')}</div>${set?'':`<button class="mut" style="min-height:48px;margin-top:8px" data-a="forgot">${S.sure?'הטלפון ינותק ותצטרכו קוד חיבור חדש. לחצו שוב לאישור':'שכחתי את הקוד'}</button>`}</div>`}
+function lockView(){const set=needPin()||S.newPin;return `<div class="wel lk"><div class="ic" style="width:64px;height:64px;border-radius:22px">${ic('lock','style="width:32px;height:32px"')}</div><h2>${set?(S.pin1?'עוד פעם, לאישור':'בחרו קוד כניסה'):'קוד כניסה'}</h2><p class="mut">${set?'4 ספרות. נדרש בכל פתיחה של האפליקציה בטלפון הזה.':`שלום ${e(V?.me||'')}`}</p><div class="dots" aria-label="${S.pin.length} ספרות מתוך 4">${[0,1,2,3].map(i=>`<i class="${i<S.pin.length?'on':''}"></i>`).join('')}</div><p class="up" role="alert" style="min-height:24px">${e(S.pinMsg)}</p><div class="kp">${[1,2,3,4,5,6,7,8,9,!set&&D.lock?.cred?'face':'',0,'del'].map(k=>k===''?'<span></span>':`<button data-a="${k==='face'?'face':'pin'}" data-v="${k}" ${k==='del'?'aria-label="מחיקת ספרה"':k==='face'?'aria-label="כניסה עם Face ID"':''}>${k==='del'?ic('del'):k==='face'?ic('face'):k}</button>`).join('')}</div>${set?'':`<button class="mut" style="min-height:48px;margin-top:8px" data-a="forgot">${S.sure?'הטלפון ינותק ותצטרכו קוד חיבור חדש. לחצו שוב לאישור':'שכחתי את הקוד'}</button>${S.sure?unsent():''}`}</div>`}
 async function pin(k){if(S.chk)return;if(k==='del'){S.pin=S.pin.slice(0,-1);return draw()}if(S.pin.length>3)return;S.pin+=k;S.pinMsg='';draw();if(S.pin.length<4)return;const p=S.pin;
 if(needPin()||S.newPin){if(!S.pin1){S.pin1=p;S.pin='';return draw()}if(S.pin1!==p){S.pin1=S.pin='';S.pinMsg='הקודים לא זהים. נסו שוב.';return draw()}const s=uid();S.chk=1;D.lock={s,h:await H(p,s),cred:D.lock?.cred||null};D.bad=0;keep();S.chk=0;S.pin=S.pin1='';S.newPin=0;S.locked=false;return draw()}
 if(Date.now()<D.wait){S.pin='';S.pinMsg=`יותר מדי ניסיונות. נסו שוב בעוד ${Math.ceil((D.wait-Date.now())/6e4)} דק׳.`;return draw()}
@@ -242,7 +245,7 @@ else if(a==='bo')S.bo=v;else if(a==='bsave'){const x=num($('bamt').value),p=$('b
 else if(a==='g-'||a==='g+')target(v,Math.max(0,tg(v)+(a==='g+'?50:-50)));else if(a==='lim')send({op:'limit',v:+v});else if(a==='pal'){D.pal=v;keep()}
 else if(a==='sync')sync();else if(a==='join')return join();else if(a==='cut'){if(!S.cut)S.cut=1;else wipe()}
 draw(k);if(a==='bo')$('bamt')?.focus()});
-function wipe(){D={dev:D.dev,lock:null,bad:0,wait:0,conn:null,base:null,q:[],pal:D.pal,seen:{},last:0};keep();S.cut=S.sure=0;S.locked=false;S.pin=S.pin1='';S.tab='home';netErr='';view()}
+function wipe(){ctl?.abort();busy=false;D={dev:D.dev,lock:null,bad:0,wait:0,conn:null,base:null,q:[],pal:D.pal,seen:{},last:0};keep();S.cut=S.sure=0;S.locked=false;S.pin=S.pin1='';S.tab='home';netErr='';view()}
 let tt=0;function target(c,v){const i=D.q.findIndex(o=>o.op==='target'&&o.c===c&&!busy);if(DEMO)return send({op:'target',c,v});if(i>=0)D.q[i].v=v;else D.q.push({op:'target',c,v,o:uid()});keep();view();clearTimeout(tt);tt=setTimeout(sync,1200)}
 document.addEventListener('input',ev=>{if(ev.target.id==='note'){S.add.s=ev.target.value;$('save').disabled=S.add.c==='אחר'&&!S.add.s.trim();document.querySelectorAll('[data-a=sub]').forEach(b=>b.setAttribute('aria-pressed','false'))}});
 document.addEventListener('change',ev=>{if(ev.target.id==='dt'&&/^20\d\d-\d\d-\d\d$/.test(ev.target.value)){S.add.d=ev.target.value;ev.target.blur();draw(1)}});
@@ -252,6 +255,6 @@ document.addEventListener('visibilitychange',()=>{document.documentElement.class
 if(!DEMO)setInterval(()=>{if(!document.hidden&&!S.add)sync()},60000);
 view();draw();sync();
 if(!DEMO&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-if(!DEMO&&navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!S.add&&!D.busy)location.reload()});
+if(!DEMO&&navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!S.add&&!busy)location.reload()});
 if(!DEMO)navigator.storage?.persist?.().catch(()=>{});
 }
